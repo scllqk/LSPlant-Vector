@@ -42,70 +42,13 @@ private:
             .as<void *(ArtMethod *)>;
 
     inline static art::ArtMethod *MayGetBackup(art::ArtMethod *method) {
-        if (auto backup = IsHooked(method); backup) [[unlikely]] {
-            method = backup;
-            LOGV("propagate native method: %s", method->PrettyMethod(true).data());
-        }
         return method;
     }
 
-    inline static auto RegisterNativeThread_ =
-        "_ZN3art6mirror9ArtMethod14RegisterNativeEPNS_6ThreadEPKvb"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ArtMethod *method, Thread *thread, const void *native_method,
-         bool is_fast) static -> void {
-            return backup(MayGetBackup(method), thread, native_method, is_fast);
-        };
 
-    inline static auto UnregisterNativeThread_ =
-        "_ZN3art6mirror9ArtMethod16UnregisterNativeEPNS_6ThreadE"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ArtMethod *method, Thread *thread) static -> void {
-            return backup(MayGetBackup(method), thread);
-        };
-
-    inline static auto RegisterNativeFast_ =
-        "_ZN3art9ArtMethod14RegisterNativeEPKvb"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ArtMethod *method, const void *native_method, bool is_fast) static -> void {
-            return backup(MayGetBackup(method), native_method, is_fast);
-        };
-
-    inline static auto RegisterNativeFastWithReturn_ =
-        "_ZN3art9ArtMethod14RegisterNativeEPKvb"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ArtMethod *method, const void *native_method,
-         bool is_fast) static -> const void * {
-            return backup(MayGetBackup(method), native_method, is_fast);
-        };
-
-    inline static auto RegisterNative_ =
-        "_ZN3art9ArtMethod14RegisterNativeEPKv"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ArtMethod *method, const void *native_method) static -> const void * {
-            return backup(MayGetBackup(method), native_method);
-        };
-
-    inline static auto UnregisterNative_ =
-        "_ZN3art9ArtMethod16UnregisterNativeEv"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ArtMethod *method) static -> void {
-            return backup(MayGetBackup(method));
-        };
-
-    inline static auto RegisterNativeClassLinker_ =
-        "_ZN3art11ClassLinker14RegisterNativeEPNS_6ThreadEPNS_9ArtMethodEPKv"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ClassLinker *thiz, Thread *self, ArtMethod *method, const void *native_method) static -> const void *{
-            return backup(thiz, self, MayGetBackup(method), native_method);
-        };
-
-    inline static auto UnregisterNativeClassLinker_ =
-        "_ZN3art11ClassLinker16UnregisterNativeEPNS_6ThreadEPNS_9ArtMethodE"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ClassLinker *thiz, Thread *self, ArtMethod *method) static -> void {
-            return backup(thiz, self, MayGetBackup(method));
-        };
+    // [ScllQk] RegisterNative/UnregisterNative hooks removed (10 ART symbols)
+    // (RegisterNativeThread/UnregisterNativeThread/Fast/FastWithReturn/RegisterNative/
+    //  UnregisterNative/RegisterNativeClassLinker/UnregisterNativeClassLinker)
 
     static void RestoreBackup(const dex::ClassDef *class_def, art::Thread *self) {
         auto methods = mirror::Class::PopBackup(class_def, self);
@@ -129,47 +72,7 @@ private:
         }
     }
 
-    inline static auto FixupStaticTrampolines_ =
-        "_ZN3art11ClassLinker22FixupStaticTrampolinesENS_6ObjPtrINS_6mirror5ClassEEE"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ClassLinker *thiz, ObjPtr<mirror::Class> mirror_class) static -> void {
-            backup(thiz, mirror_class);
-            RestoreBackup(mirror_class->GetClassDef(), nullptr);
-        };
-
-#ifdef __i386__
-    // regparm(3) assigns EAX, EDX, ECX. The unused first argument leaves
-    // self in EDX and this in ECX, matching ART's internal fastcc ABI.
-    inline static auto FixupStaticTrampolinesWithThread_ =
-        "_ZN3art11ClassLinker22FixupStaticTrampolinesEPNS_6ThreadENS_6ObjPtrINS_6mirror5ClassEEE"_sym.raw_hook->*[]
-        <Backup auto backup> [[gnu::regparm(3), gnu::force_align_arg_pointer, gnu::noinline]]
-        (void *, Thread *register_self, ClassLinker *register_this,
-         void *stack_this_or_class, Thread *stack_self,
-         ObjPtr<mirror::Class> stack_class) static -> void {
-            HookHandler::WaitForInitialization();
-
-            // Forward both layouts; ART consumes only the slots belonging to its ABI.
-            backup(nullptr, register_self, register_this, stack_this_or_class, stack_self,
-                   stack_class);
-            RestoreBackup(nullptr, Thread::Current());
-        };
-#else
-    inline static auto FixupStaticTrampolinesWithThread_ =
-        "_ZN3art11ClassLinker22FixupStaticTrampolinesEPNS_6ThreadENS_6ObjPtrINS_6mirror5ClassEEE"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ClassLinker *thiz, Thread *self, ObjPtr<mirror::Class> mirror_class) static -> void {
-            backup(thiz, self, mirror_class);
-            RestoreBackup(mirror_class->GetClassDef(), self);
-        };
-#endif
-
-    inline static auto FixupStaticTrampolinesRaw_ =
-        "_ZN3art11ClassLinker22FixupStaticTrampolinesEPNS_6mirror5ClassE"_sym.hook->*[]
-        <MemBackup auto backup>
-        (ClassLinker *thiz, mirror::Class *mirror_class)static -> void {
-            backup(thiz, mirror_class);
-            RestoreBackup(mirror_class->GetClassDef(), nullptr);
-        };
+    // [ScllQk] FixupStaticTrampolines hooks removed (ART hooking-detection surface)
 
     inline static auto AdjustThreadVisibilityCounter_ =
         ("_ZN3art11ClassLinker26VisiblyInitializedCallback29AdjustThreadVisibilityCounterEPNS_6ThreadEi"_sym |
@@ -270,19 +173,8 @@ public:
             handler(ShouldUseInterpreterEntrypoint_);
         }
 
-        // ART may inline these methods, so their absence is not an initialization failure.
-        handler(FixupStaticTrampolinesWithThread_, FixupStaticTrampolines_,
-                FixupStaticTrampolinesRaw_);
-
-        auto register_native_hooked = sdk_int >= kSdkOreo && sdk_int < kSdkPie
-                                          ? handler(RegisterNativeFastWithReturn_)
-                                          : handler(RegisterNativeClassLinker_, RegisterNative_,
-                                                    RegisterNativeFast_, RegisterNativeThread_);
-        if (!register_native_hooked ||
-            !handler(UnregisterNativeClassLinker_, UnregisterNative_,
-                     UnregisterNativeThread_)) {
-            return false;
-        }
+        // [ScllQk] FixupStaticTrampolines / RegisterNative/UnregisterNative hooks removed
+        // (their _ZN3art* strings are the ART hooking-detection surface; see v1.11.0 b3d2778)
 
         if (sdk_int >= kSdkR) {
             if constexpr (!is_arch_v<Arch::kX86, Arch::kAmd64>) {
