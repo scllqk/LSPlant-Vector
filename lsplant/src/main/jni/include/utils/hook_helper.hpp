@@ -9,14 +9,20 @@
 
 #include "lsplant.hpp"
 #include "type_traits.hpp"
+#include "obfuscate.hpp"  // [ScllQk] compile-time symbol obfuscation
 
 namespace lsplant {
 
 template <size_t N, char... Cs>
 struct FixedString {
+    // [ScllQk] symbols stored as compile-time ciphertext; decrypted at runtime.
+    // Value is byte-identical to the original plaintext -> dlsym/hook behavior unchanged.
+    static inline const std::string &decrypted = obf::decrypt<N, Cs...>();
+    static std::string_view readable_data() { return {decrypted.data(), N}; }
     static constexpr auto data = [] consteval {
-        static constexpr auto kString = std::array{Cs...};
-        return std::string_view{kString.data(), N};
+        // Kept as a compile-time view over ciphertext (NOT plaintext) for any consteval users.
+        static constexpr auto cipher = obf::Cipher<N, Cs...>::value();
+        return std::string_view{cipher.data(), N};
     }();
 };
 
@@ -230,11 +236,11 @@ private:
 
     template <FixedString Sym>
     [[gnu::always_inline, nodiscard]] void *dlsym(bool match_prefix = false) const {
-        if (auto match = info_.art_symbol_resolver(Sym.data)) {
+        if (auto match = info_.art_symbol_resolver(Sym.readable_data())) {
             return match;
         }
         if (match_prefix && info_.art_symbol_prefix_resolver) [[likely]] {
-            return info_.art_symbol_prefix_resolver(Sym.data);
+            return info_.art_symbol_prefix_resolver(Sym.readable_data());
         }
         return nullptr;
     }

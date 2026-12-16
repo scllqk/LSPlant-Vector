@@ -3,6 +3,8 @@
 #include <jni.h>
 
 #include <cstdint>
+#include <array>
+#include <string>
 #include <functional>
 #include <span>
 #include <string_view>
@@ -11,6 +13,37 @@
 namespace lsplant {
 
 inline namespace v2 {
+
+// [ScllQk] compile-time string obfuscation for InitInfo defaults (self-contained,
+// mirrors include/utils/obfuscate.hpp). Plaintext lives only in Cs...; .rodata holds ciphertext.
+// Decrypted value is byte-identical to the literal -> generated class/method names unchanged.
+namespace obf_detail {
+template <size_t N> constexpr uint8_t key(size_t i) {
+    return static_cast<uint8_t>((0x5Au + N * 3u + i * 7u) & 0xFFu);
+}
+template <size_t N, char... Cs> struct Cipher {
+    static constexpr std::array<char, sizeof...(Cs)> value() {
+        std::array<char, sizeof...(Cs)> a{}; size_t i = 0;
+        ((a[i] = static_cast<char>(static_cast<uint8_t>(Cs) ^ key<N>(i)), ++i), ...);
+        return a;
+    }
+};
+template <size_t N, char... Cs> [[gnu::noinline]] inline const std::string &decrypt() {
+    static const std::string s = []() [[gnu::noinline]] {
+        constexpr auto cipher = Cipher<N, Cs...>::value();
+        std::string str(N, '\0');
+        for (size_t i = 0; i < N; ++i) { volatile uint8_t c = static_cast<uint8_t>(cipher[i]); str[i] = static_cast<char>(c ^ key<N>(i)); }
+        return str;
+    }();
+    return s;
+}
+}  // namespace obf_detail
+
+// _obf UDL: returns string_view over runtime-decrypted static string
+template <char... Cs> inline std::string_view obfuscate_literal() {
+    return {obf_detail::decrypt<sizeof...(Cs), Cs...>().data(), sizeof...(Cs)};
+}
+
 /// \struct InitInfo
 /// \brief Information and configuration that are needed to call #Init()
 struct InitInfo {
@@ -65,14 +98,14 @@ struct InitInfo {
 
     /// \brief The generated class name. Must not be empty. It contains a field and a method
     /// and they could be set by \p generated_field_name and \p generated_method_name respectively.
-    std::string_view generated_class_name = "LSPHooker_";
+    std::string_view generated_class_name = obfuscate_literal<'L','S','P','H','o','o','k','e','r','_'>();
     /// \brief The generated source name. Could be empty.
-    std::string_view generated_source_name = "LSP";
+    std::string_view generated_source_name = obfuscate_literal<'L','S','P'>();
     /// \brief The generated field name. Must not be empty.
-    std::string_view generated_field_name = "hooker";
+    std::string_view generated_field_name = obfuscate_literal<'h','o','o','k','e','r'>();
     /// \brief The generated class name. Must not be empty. If {target} is set,
     /// it will follows the name of the target.
-    std::string_view generated_method_name = "{target}";
+    std::string_view generated_method_name = obfuscate_literal<'{','t','a','r','g','e','t','}'>();
 
     /// \brief The memory allocator for executable code. May be null.
     /// If provided, it will be used to allocate memory for trampolines.
