@@ -1,5 +1,6 @@
 module;
 
+#include <android/log.h>
 #include "lsplant.hpp"
 
 #include <fcntl.h>
@@ -715,7 +716,14 @@ bool DoHook(ArtMethod *target, ArtMethod *hook, ArtMethod *backup) {
 
         target->SetNonIntrinsic();
 
+        __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG",
+             "[SCLDIAG] BackupTo target=%p backup=%p hook=%p entry=%p targetCls=%s",
+             (void*)target, (void*)backup, (void*)hook, (void*)entrypoint,
+             target->PrettyMethod().c_str());
         target->BackupTo(backup);
+        __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG",
+             "[SCLDIAG] BackupTo done backup=%p flags=0x%x entry=%p",
+             (void*)backup, backup->GetAccessFlags(), (void*)backup->GetEntryPoint());
 
         target->SetNonCompilable();
 
@@ -906,6 +914,10 @@ using ::lsplant::IsHooked;
             kInternalMethods);
         jobject global_backup = JNI_NewGlobalRef(env, reflected_backup);
         RecordHooked(target, target->GetDeclaringClass()->GetClassDef(), global_backup, backup);
+        __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG",
+             "[SCLDIAG] Hook done target=%p backup=%p reflected=%p IsBackup=%p method=%s",
+             (void*)target, (void*)backup, (void*)global_backup,
+             (void*)IsBackup(backup), target->PrettyMethod().c_str());
         if (!is_proxy) [[likely]] {
             RecordJitMovement(target, backup);
         } else {

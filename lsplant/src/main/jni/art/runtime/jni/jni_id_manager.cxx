@@ -1,6 +1,7 @@
 module;
 
 #include "logging.hpp"
+#include <android/log.h>
 
 export module lsplant:jni_id_manager;
 
@@ -20,8 +21,13 @@ private:
             .hook
             ->*[]<MemBackup auto backup>(JniIdManager *thiz,
                                          ReflectiveHandle<ArtMethod> method) static -> uintptr_t {
+        // [ScllQk DIAG] trace backup encoding path
+        __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG",
+                            "EncodeGenericId1 this=%p method=%p isBackup=%p cls=%s",
+                            (void*)thiz, (void*)method.Get(), (void*)IsBackup(method.Get()),
+                            method.Get()->PrettyMethod().c_str());
         if (auto *target = IsBackup(method.Get()); target) {
-            LOGD("get generic id for %s", method.Get()->PrettyMethod().c_str());
+            __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG", "EncodeGenericId1 HIT -> %p", (void*)target);
             method.Set(target);
         }
         return backup(thiz, method);
@@ -33,8 +39,13 @@ private:
             .hook
             ->*[]<MemBackup auto backup>(JniIdManager *thiz, Handle<mirror::Class> klass,
                                          ReflectiveHandle<ArtMethod> method) static -> uintptr_t {
+        // [ScllQk DIAG] trace backup encoding path (with class variant)
+        __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG",
+                            "EncodeGenericId2 this=%p klass=%p method=%p isBackup=%p cls=%s",
+                            (void*)thiz, (void*)klass.Get(), (void*)method.Get(), (void*)IsBackup(method.Get()),
+                            method.Get()->PrettyMethod().c_str());
         if (auto *target = IsBackup(method.Get()); target) {
-            LOGD("get generic id for %s", method.Get()->PrettyMethod().c_str());
+            __android_log_print(ANDROID_LOG_ERROR, "SCLDIAG", "EncodeGenericId2 HIT -> %p", (void*)target);
             method.Set(target);
         }
         return backup(thiz, klass, method);
