@@ -549,7 +549,7 @@ auto [ashmem_device_path, use_memfd] = [] -> std::pair<std::string, bool> {
     return {"/dev/ashmem", {}};
 }();
 
-[[maybe_unused]] std::pair<void *, void *> CreateDualMapping(int fd) {
+std::pair<void *, void *> CreateDualMapping(int fd) {
     auto reserved_size = kPageSize * 2;
     auto *reserved = static_cast<uint8_t *>(
         mmap(nullptr, reserved_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
@@ -572,7 +572,7 @@ auto [ashmem_device_path, use_memfd] = [] -> std::pair<std::string, bool> {
     return {executable_memory, writable_memory};
 }
 
-[[maybe_unused]] void *AllocateMemoryFromMemfd() {
+void *AllocateMemoryFromMemfd() {
     auto memfd = static_cast<int>(syscall(__NR_memfd_create, "", 0));
     if (memfd < 0) [[unlikely]] {
         PLOGE("create memfd");
@@ -594,7 +594,7 @@ auto [ashmem_device_path, use_memfd] = [] -> std::pair<std::string, bool> {
     return executable_memory;
 }
 
-[[maybe_unused]] void *AllocateMemoryFromAshmem() {
+void *AllocateMemoryFromAshmem() {
     auto ashmem = open(ashmem_device_path.c_str(), O_RDWR | O_CLOEXEC, 0);
     if (ashmem < 0) [[unlikely]] {
         PLOGE("open ashmem");
@@ -618,13 +618,22 @@ auto [ashmem_device_path, use_memfd] = [] -> std::pair<std::string, bool> {
 }
 
 void *AllocateMemory() {
-    // [ScllQk] Root-cause fix: use the v1.11.0 single-RWX-page trampoline allocation.
-    // The memfd/ashmem dual-mapping path introduced after a0990196 maps the
-    // executable trampoline as a separate PROT_READ|PROT_EXEC page with a
-    // PROT_READ|PROT_WRITE twin; on Android 14 this leaves a 4K hook-trampoline
-    // page unmapped/faulting (SEGV_MAPERR at a code address). Force the legacy
-    // single RWX mmap that v1.11.0 shipped and that is verified non-crashing.
-    // dual_regions stays empty -> GenerateTrampolineFor writes directly to the page.
+    if (use_memfd) [[likely]] {
+        if (auto *memory = AllocateMemoryFromMemfd()) [[likely]] {
+            LOGV("memory allocated from memfd: %p", memory);
+            return memory;
+        }
+        use_memfd = false;
+    }
+
+    if (!ashmem_device_path.empty()) [[likely]] {
+        if (auto *memory = AllocateMemoryFromAshmem()) [[likely]] {
+            LOGV("memory allocated from ashmem: %p", memory);
+            return memory;
+        }
+        ashmem_device_path = {};
+    }
+
     auto *memory = mmap(nullptr, kPageSize, PROT_READ | PROT_WRITE | PROT_EXEC,
                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (memory == MAP_FAILED) [[unlikely]] {
