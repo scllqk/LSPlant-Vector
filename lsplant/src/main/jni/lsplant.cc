@@ -307,12 +307,12 @@ bool InitNative(JNIEnv *env, const HookHandler &handler) {
     }
     const bool java_debuggable = IsJavaDebuggable(env);
 
-    // Acquire ART's GC/suspension guards before a hook can block a runnable thread.
-    // No JNI calls are allowed while these guards are held.
-    ScopedGCCriticalSection section(Thread::Current(), art::gc::kGcCauseDebugger,
-                                    art::gc::kCollectorTypeDebugger);
-    ScopedSuspendAll suspend("LSPlant Init", false);
-    // Release waiting callbacks before resuming threads or allowing GC, on every exit path.
+    // [ScllQk] GC/SuspendAll guard removed (root-cause A/B #2).
+    // 1.11.0 did not hold a whole-process SuspendAll + GC critical section while
+    // installing ART internal hooks at Init. b5156e4 added it; on KB2003 it freezes
+    // the ijiami unpacker mid-state and its ART patch target goes stale (writes into
+    // read-only libart.so). Single variable; SCLDIAG logs retained.
+    // Release waiting callbacks before allowing GC, on every exit path.
     HookHandler::InitScope scope;
 
     ArtMethod::InitHooks(handler);
